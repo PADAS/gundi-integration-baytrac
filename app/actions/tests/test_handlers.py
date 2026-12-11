@@ -1,3 +1,4 @@
+import os
 from datetime import datetime, timezone
 
 import pytest
@@ -99,4 +100,6 @@ async def test_pull_historical_observations_uses_the_live_action_subject_type(
 def test_type_description_defaults_to_the_portal_text():
     from app import settings
 
+    if os.environ.get("INTEGRATION_TYPE_DESCRIPTION") is not None:
+        pytest.skip("INTEGRATION_TYPE_DESCRIPTION is set in this environment")
     assert settings.INTEGRATION_TYPE_DESCRIPTION == "Response vehicle locations and route history from Baytrac."
