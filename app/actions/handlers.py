@@ -5,7 +5,11 @@ from app.services.action_scheduler import crontab_schedule
 from app.services.activity_logger import activity_logger
 from app.services.gundi import send_observations_to_gundi
 from .baytrac_client import BaytracClient, BaytracDeviceStatus, BaytracRoutePoint
-from .configurations import PullObservationsConfiguration, PullHistoricalObservationsConfiguration
+from .configurations import (
+    DEFAULT_SUBJECT_TYPE,
+    PullObservationsConfiguration,
+    PullHistoricalObservationsConfiguration,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -37,7 +41,7 @@ async def action_pull_observations(integration, action_config: PullObservationsC
     if action_config.filter_invalid_gps:
         devices, skipped = _filter_valid_gps(devices)
 
-    observations = [_transform(device) for device in devices]
+    observations = [_transform(device, subject_type=action_config.subject_type) for device in devices]
 
     if observations:
         await send_observations_to_gundi(observations=observations, integration_id=integration.id)
@@ -55,6 +59,7 @@ async def action_pull_historical_observations(integration, action_config: PullHi
     token = pull_config.data.get("token")
     if not token:
         raise ValueError("token not found in pull_observations action config.")
+    subject_type = (pull_config.data.get("subject_type") or "").strip() or DEFAULT_SUBJECT_TYPE
 
     end_dt = datetime.now(tz=timezone.utc) - timedelta(hours=action_config.end_hours_ago)
     start_dt = end_dt - timedelta(hours=action_config.hours)
@@ -74,7 +79,7 @@ async def action_pull_historical_observations(integration, action_config: PullHi
                 start_dt=start_dt,
                 end_dt=end_dt,
             )
-            batch.extend(_transform_route_point(p) for p in points)
+            batch.extend(_transform_route_point(p, subject_type=subject_type) for p in points)
             if len(batch) >= HISTORICAL_BATCH_SIZE:
                 await send_observations_to_gundi(observations=batch, integration_id=integration.id)
                 total_observations += len(batch)
@@ -87,11 +92,11 @@ async def action_pull_historical_observations(integration, action_config: PullHi
     return {"observations_extracted": total_observations}
 
 
-def _transform_route_point(point: BaytracRoutePoint) -> dict:
+def _transform_route_point(point: BaytracRoutePoint, subject_type: str = DEFAULT_SUBJECT_TYPE) -> dict:
     return {
         "source": point.imei,
         "type": "tracking-device",
-        "subject_type": "car",
+        "subject_type": subject_type,
         "recorded_at": point.dt_tracker.isoformat(),
         "location": {
             "lat": point.lat,
@@ -105,11 +110,11 @@ def _transform_route_point(point: BaytracRoutePoint) -> dict:
     }
 
 
-def _transform(device: BaytracDeviceStatus) -> dict:
+def _transform(device: BaytracDeviceStatus, subject_type: str = DEFAULT_SUBJECT_TYPE) -> dict:
     return {
         "source": device.imei,
         "type": "tracking-device",
-        "subject_type": "car",
+        "subject_type": subject_type,
         "source_name": device.name,
         "recorded_at": device.dt_tracker.isoformat(),
         "location": {
